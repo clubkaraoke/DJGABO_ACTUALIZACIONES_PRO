@@ -162,10 +162,52 @@ async function resolveDemoMedia(
   };
 }
 
+// Media delivery is optional so removing GABO_MEDIA_ORIGIN restores the legacy flow.
+const mediaOrigin = process.env.GABO_MEDIA_ORIGIN?.trim().replace(/\/$/, "");
+const mediaBridge = process.env.GABO_MEDIA_BRIDGE_SECRET?.trim();
+const cloudMediaEnabled = Boolean(mediaOrigin && mediaBridge);
+
+function effectiveDemoSettings(settings: DemoPlayerSettings): DemoPlayerSettings {
+  return cloudMediaEnabled ? { ...settings, startSeconds: 0 } : settings;
+}
+
+async function prepareCloudDemo(resolved: Extract<DemoMedia, { ok: true }>) {
+  const origin = mediaOrigin!;
+  const deadline = Date.now() + 25000;
+  const body = JSON.stringify({
+    audio: resolved.audioProviderFileId || resolved.audioKey,
+    cdg: resolved.cdgProviderFileId || resolved.cdgKey,
+    durationSeconds: resolved.settings.durationSeconds,
+  });
+  while (Date.now() < deadline) {
+    const response = await fetch(origin + "/internal/prepare", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + mediaBridge, "Content-Type": "application/json" },
+      body,
+      signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+    });
+    if (response.status === 202) {
+      await new Promise(resolve => setTimeout(resolve, 750));
+      continue;
+    }
+    if (!response.ok) throw new Error("MEDIA_HTTP_" + response.status);
+    const media = await response.json() as { audioPath?: string; cdgPath?: string; durationSeconds?: number };
+    if (typeof media.audioPath !== "string" || typeof media.cdgPath !== "string" ||
+        !/^\/media\/[a-f0-9]{64}\/audio\?/.test(media.audioPath) ||
+        !/^\/media\/[a-f0-9]{64}\/cdg\?/.test(media.cdgPath) ||
+        typeof media.durationSeconds !== "number" || !Number.isFinite(media.durationSeconds) ||
+        media.durationSeconds <= 0 || media.durationSeconds > resolved.settings.durationSeconds) {
+      throw new Error("MEDIA_INVALID_RESPONSE");
+    }
+    return { audioUrl: origin + media.audioPath, cdgUrl: origin + media.cdgPath, durationSeconds: media.durationSeconds };
+  }
+  throw new Error("MEDIA_PREPARE_TIMEOUT");
+}
+
 export async function registerDemoPlayerRoutes(fastify: FastifyInstance) {
   fastify.get(
     "/api/demo-player/settings",
-    async (_request, reply) => reply.send(await fastify.demoPlayerSettingsService.get()),
+    async (_request, reply) => reply.send(effectiveDemoSettings(await fastify.demoPlayerSettingsService.get())),
   );
 
   fastify.get<{ Params: { fileName: string } }>(
@@ -192,6 +234,27 @@ export async function registerDemoPlayerRoutes(fastify: FastifyInstance) {
       const activePreset =
         resolved.settings.presets.find((preset) => preset.id === resolved.settings.activePresetId) ??
         resolved.settings.presets[0]!;
+
+      if (cloudMediaEnabled) {
+        try {
+          const media = await prepareCloudDemo(resolved);
+          return reply.header("Cache-Control", "no-store").send({
+            karaokeId: resolved.karaoke.id,
+            title: resolved.karaoke.title,
+            artist: resolved.karaoke.artist,
+            startSeconds: 0,
+            sourceStartSeconds: 0,
+            durationSeconds: media.durationSeconds,
+            quality: resolved.settings.quality,
+            visualPreset: activePreset,
+            audioUrl: media.audioUrl,
+            cdgUrl: media.cdgUrl,
+          });
+        } catch (error) {
+          request.log.warn({ reason: error instanceof Error ? error.message : "MEDIA_ERROR" }, "Cloudflare demo unavailable");
+          return reply.code(503).send({ error: "DEMO_TEMPORARILY_UNAVAILABLE", message: "No se pudo preparar el demo. Intenta nuevamente.", statusCode: 503 });
+        }
+      }
 
       const ticket = signDemoTicket(fastify.env, {
         sub: "PUBLIC_DEMO",
@@ -345,7 +408,7 @@ export async function registerDemoPlayerRoutes(fastify: FastifyInstance) {
   const adminGuard = { preHandler: [fastify.authenticate, fastify.requireRole("ADMIN")] };
 
   fastify.get("/api/admin/demo-player-settings", adminGuard, async (_request, reply) => {
-    return reply.send(await fastify.demoPlayerSettingsService.get());
+    return reply.send(effectiveDemoSettings(await fastify.demoPlayerSettingsService.get()));
   });
 
   fastify.put(
@@ -364,7 +427,7 @@ export async function registerDemoPlayerRoutes(fastify: FastifyInstance) {
           statusCode: 400,
         });
       }
-      return reply.send(await fastify.demoPlayerSettingsService.update(parsed.data));
+      return reply.send(await fastify.demoPlayerSettingsService.update(effectiveDemoSettings(parsed.data)));
     },
   );
 
