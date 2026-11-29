@@ -102,7 +102,7 @@ export default function AdminDemoPlayerPage() {
     setState("saving");
     setMessage("");
     try {
-      const saved = await api.put<DemoPlayerSettings>("/admin/demo-player-settings", settings);
+      const saved = await api.put<DemoPlayerSettings>("/admin/demo-player-settings", { ...settings, startSeconds: 0 });
       setSettings(saved);
       setState("saved");
       setMessage("Configuración y preset guardados.");
@@ -228,15 +228,10 @@ export default function AdminDemoPlayerPage() {
 
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <label className="space-y-1.5 text-sm text-ink-secondary">
-            <span>Comenzar desde el segundo</span>
-            <input
-              type="number"
-              min={0}
-              max={600}
-              value={settings.startSeconds}
-              onChange={(e) => setSettings({ ...settings, startSeconds: Number(e.target.value) })}
-              className="w-full rounded-md border border-graphite-border bg-carbon px-3 py-2 text-ink outline-none focus:border-accent"
-            />
+            <span>Inicio del demo</span>
+            <div className="w-full rounded-md border border-graphite-border bg-carbon px-3 py-2 text-ink">
+              0 segundos (inicio del karaoke)
+            </div>
           </label>
           <label className="space-y-1.5 text-sm text-ink-secondary">
             <span>Duración del demo</span>
