@@ -3,7 +3,7 @@ import { commercialTier } from "../services/commercialPlans.js";
 import { PassThrough, Readable } from "node:stream";
 import archiver from "archiver";
 import crypto from "node:crypto";
-import { expireOrphanedDownloads, isChargedDownload, trackStreamingOutcome } from "../services/downloadLedger.js";
+import { expireOrphanedDownloads, isChargedDownload, trackStreamingOutcome, settleDownloadLog } from "../services/downloadLedger.js";
 import { and, eq, gte, isNull, lt } from "drizzle-orm";
 import { parseMonthFolder, parseYearFolder } from "@djgabo/storage";
 import { resolveVerifiedDeviceId } from "./deviceTokenGuard.js";
@@ -141,6 +141,60 @@ interface ZipSourceFile {
   path: string;
   name: string;
   providerFileId?: string;
+  size?: number;
+}
+
+// Limit the initial Cloudflare rollout to collections within the verified size envelope.
+// Other folders retain the existing Railway streaming implementation.
+const cloudDownloadsOrigin = process.env.GABO_DOWNLOADS_ORIGIN?.trim().replace(/\/$/, "");
+const cloudDownloadsSecret = process.env.GABO_DOWNLOADS_BRIDGE_SECRET?.trim();
+const cloudDownloadsEnabled = Boolean(cloudDownloadsOrigin && cloudDownloadsSecret &&
+  process.env.GABO_DOWNLOADS_DISABLED !== "1");
+const CLOUD_ZIP_MAX_BYTES = 5_000_000_000;
+
+function cloudCollectionPath(folderKey: string, year: number, month: number): string | null {
+  const segments = folderKey.split("/").filter(Boolean);
+  const i = segments.findIndex(segment => parseYearFolder(segment) === year);
+  if (i < 0) return null;
+  const tail = segments.slice(i);
+  if (tail.length !== (month === 0 ? 1 : 2)) return null;
+  if (month !== 0 && parseMonthFolder(tail[1]!) !== month) return null;
+  return "/" + tail.join("/");
+}
+
+function fitsCloudZip(files: ZipSourceFile[], folderCount: number): boolean {
+  if (files.length + folderCount >= 10000 || files.length === 0) return false;
+  let total = 0;
+  for (const file of files) {
+    if (typeof file.size !== "number" || !Number.isSafeInteger(file.size) || file.size < 0 || file.size >= 4_000_000_000) return false;
+    total += file.size;
+    if (total > CLOUD_ZIP_MAX_BYTES) return false;
+  }
+  return true;
+}
+
+function validCloudBridge(header: string | undefined): boolean {
+  if (!cloudDownloadsSecret || !header) return false;
+  const supplied = Buffer.from(header);
+  const expected = Buffer.from("Bearer " + cloudDownloadsSecret);
+  return supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
+}
+
+async function createCloudZipGrant(folder: string, filename: string, logId: string): Promise<string> {
+  const response = await fetch(cloudDownloadsOrigin + "/internal/grant", {
+    method: "POST",
+    redirect: "error",
+    headers: { Authorization: "Bearer " + cloudDownloadsSecret, "Content-Type": "application/json" },
+    body: JSON.stringify({ folder, filename, logId }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error("CLOUD_ZIP_GRANT_HTTP_" + response.status);
+  const value = await response.json() as { downloadPath?: string; logId?: string };
+  if (value.logId !== logId || typeof value.downloadPath !== "string" ||
+      !/^\/download\/[a-f0-9]{64}$/.test(value.downloadPath)) {
+    throw new Error("CLOUD_ZIP_GRANT_INVALID");
+  }
+  return cloudDownloadsOrigin + value.downloadPath;
 }
 
 function relativeZipEntryName(rootPath: string, filePath: string, fallbackName: string): string {
@@ -161,7 +215,7 @@ function relativeZipEntryName(rootPath: string, filePath: string, fallbackName: 
 async function listCollectionFilesRecursive(
   fastify: FastifyInstance,
   rootPath: string,
-): Promise<ZipSourceFile[]> {
+): Promise<{ files: ZipSourceFile[]; folderCount: number }> {
   const files: ZipSourceFile[] = [];
   const pending = [rootPath];
   const visited = new Set<string>();
@@ -182,6 +236,7 @@ async function listCollectionFilesRecursive(
         path: entry.path,
         name: entry.name,
         providerFileId: entry.providerFileId,
+        size: entry.size,
       });
 
       if (files.length > 10_000) {
@@ -190,7 +245,7 @@ async function listCollectionFilesRecursive(
     }
   }
 
-  return files;
+  return { files, folderCount: visited.size };
 }
 
 function createCollectionZipStream(
@@ -401,6 +456,31 @@ async function validatePersistedTicket(
 
 export async function registerDownloadsRoutes(fastify: FastifyInstance) {
   const { env, db } = fastify;
+
+  // Authenticated, idempotent completion reporting. This route cannot create
+  // logs, authorize users, or modify legacy download attempts.
+  fastify.post("/api/downloads/internal/cloudflare-outcome", {
+    config: { rateLimit: { max: 120, timeWindow: "1 minute" } },
+    bodyLimit: 4096,
+  }, async (request, reply) => {
+    if (!validCloudBridge(request.headers.authorization)) {
+      return reply.code(401).send({ error: "UNAUTHORIZED" });
+    }
+    const value = request.body as { logId?: unknown; status?: unknown; bytes?: unknown; error?: unknown } | null;
+    if (!value || typeof value.logId !== "string" || !/^dl_cf_[a-f0-9-]{36}$/.test(value.logId) ||
+        (value.status !== "COMPLETE" && value.status !== "FAILED" && value.status !== "INTERRUPTED") ||
+        typeof value.bytes !== "number" || !Number.isSafeInteger(value.bytes) || value.bytes < 0 ||
+        (value.status === "COMPLETE" && value.bytes === 0)) {
+      return reply.code(400).send({ error: "INVALID_OUTCOME" });
+    }
+    const log = await db.query.downloadLogs.findFirst({ where: and(
+      eq(downloadLogs.id, value.logId), eq(downloadLogs.type, "COLLECTION_ARCHIVE"),
+    ) });
+    if (!log) return reply.code(404).send({ error: "DOWNLOAD_LOG_NOT_FOUND" });
+    settleDownloadLog(db, value.logId, value.status,
+      typeof value.error === "string" ? value.error.slice(0, 200) : undefined, value.bytes);
+    return reply.send({ ok: true });
+  });
 
   fastify.get("/api/downloads/settings", async (_request, reply) =>
     reply.send(await fastify.downloadSettingsService.get()),
@@ -719,8 +799,11 @@ export async function registerDownloadsRoutes(fastify: FastifyInstance) {
       }
 
       let zipFiles: ZipSourceFile[];
+      let folderCount: number;
       try {
-        zipFiles = await listCollectionFilesRecursive(fastify, folderKey);
+        const listing = await listCollectionFilesRecursive(fastify, folderKey);
+        zipFiles = listing.files;
+        folderCount = listing.folderCount;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (/too_many_files/i.test(message)) {
@@ -741,6 +824,11 @@ export async function registerDownloadsRoutes(fastify: FastifyInstance) {
         });
       }
 
+      const cloudFolder = cloudDownloadsEnabled && fastify.storageService.providerKind === "dropbox" &&
+        fitsCloudZip(zipFiles, folderCount)
+        ? cloudCollectionPath(folderKey, collection.year, collection.month)
+        : null;
+
       // El ticket se consume únicamente después de resolver correctamente
       // todos los archivos reales de la carpeta mensual.
       const consumeResult = await db
@@ -760,7 +848,7 @@ export async function registerDownloadsRoutes(fastify: FastifyInstance) {
         }).onConflictDoNothing();
       }
 
-      const streamLogId=createId("dl");
+      const streamLogId=createId(cloudFolder ? "dl_cf" : "dl");
       await db.insert(downloadLogs).values({
         id: streamLogId,
         userId: ticket.sub,
@@ -771,6 +859,20 @@ export async function registerDownloadsRoutes(fastify: FastifyInstance) {
         status: "IN_PROGRESS",
         createdAt: new Date(),
       });
+
+      if (cloudFolder) {
+        try {
+          const url = await createCloudZipGrant(cloudFolder, safeFileName(collection.title) + ".zip", streamLogId);
+          return reply.code(302).header("Location", url).send();
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "CLOUD_ZIP_GRANT_FAILED";
+          // The ticket is already spent; refund this attempt and require a fresh ticket.
+          // Never fall back after a grant may have been accepted by the Worker.
+          settleDownloadLog(db, streamLogId, "FAILED", reason.slice(0, 200), 0);
+          request.log.warn({ reason: reason.slice(0, 200) }, "Cloudflare ZIP grant failed");
+          return reply.code(503).send({ error: "ZIP_TEMPORARILY_UNAVAILABLE", message: "No se pudo preparar la descarga. Intenta nuevamente; no se descontó un cupo.", statusCode: 503 });
+        }
+      }
 
       reply.header("Content-Type", "application/zip");
       reply.header("Content-Disposition", `attachment; filename="${safeFileName(collection.title)}.zip"`);
