@@ -9,6 +9,7 @@ import HomePage from "./pages/HomePage";
 import UpdatesPage from "./pages/UpdatesPage";
 import CollectionDetailPage from "./pages/CollectionDetailPage";
 import PackagesPage from "./pages/PackagesPage";
+import PackageCatalogPage from "./pages/PackageCatalogPage";
 import PlansPage from "./pages/PlansPage";
 import OrderPage from "./pages/OrderPage";
 import SearchPage from "./pages/SearchPage";
@@ -37,6 +38,7 @@ export default function App() {
       <Route path="/panel/actualizaciones" element={<UpdatesPage />} />
       <Route path="/panel/actualizaciones/:id" element={<CollectionDetailPage />} />
       <Route path="/panel/paquetes" element={<PackagesPage />} />
+      <Route path="/panel/paquetes/:pack" element={<PackageCatalogPage />} />
       <Route path="/panel/a-pedido" element={<OrderPage />} />
       <Route path="/panel/buscar" element={<SearchPage />} />
       <Route path="/planes" element={<PlansPage />} />

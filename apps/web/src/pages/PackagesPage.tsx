@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { Check, FolderOpen } from "lucide-react";
 import { VipShell } from "../components/VipShell";
 import { useQuery } from "@tanstack/react-query";
@@ -77,9 +78,7 @@ export default function PackagesPage() {
                 <Benefit>4.000 Karaokes inglés MP4</Benefit>
                 <Benefit>Géneros variados</Benefit>
               </ul>
-              <button className="mt-5 rounded-md border border-white/[0.08] bg-secondary py-2.5 text-[13px] font-semibold">
-                Consultar paquete
-              </button>
+              <Link to="/panel/paquetes/basic" className="mt-5 rounded-md border border-white/[0.08] bg-secondary py-2.5 text-[13px] font-semibold block text-center hover:brightness-110">Explorar catálogo</Link>
             </article>
 
             <article className="relative flex w-full max-w-[305px] flex-col rounded-[10px] border border-primary bg-card px-5 pb-5 pt-6">
@@ -110,9 +109,7 @@ export default function PackagesPage() {
               <Feature detail="Incluidos gratis.">6 meses de actualizaciones</Feature>
               <Feature detail="Incluidos gratis.">{benefit(semestral?.freeRequestsPerMonth)}</Feature>
 
-              <button className="mt-5 rounded-md bg-primary py-2.5 text-[13px] font-semibold text-black">
-                Consultar paquete
-              </button>
+              <Link to="/panel/paquetes/pro" className="mt-5 rounded-md bg-primary py-2.5 text-[13px] font-semibold text-black block text-center hover:brightness-110">Explorar catálogo</Link>
             </article>
 
             <article className="flex w-full max-w-[325px] flex-col rounded-[10px] border border-white/[0.07] bg-card px-5 pb-5 pt-6">
@@ -145,9 +142,7 @@ export default function PackagesPage() {
               <Feature detail="Incluidos gratis.">12 meses de actualizaciones</Feature>
               <Feature detail="Incluidos gratis.">{benefit(anual?.freeRequestsPerMonth)}</Feature>
 
-              <button className="mt-5 rounded-md border border-white/[0.08] bg-secondary py-2.5 text-[13px] font-semibold">
-                Consultar paquete
-              </button>
+              <Link to="/panel/paquetes/premium" className="mt-5 rounded-md border border-white/[0.08] bg-secondary py-2.5 text-[13px] font-semibold block text-center hover:brightness-110">Explorar catálogo</Link>
             </article>
           </div>
         </section>

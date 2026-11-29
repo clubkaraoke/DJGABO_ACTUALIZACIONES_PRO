@@ -10,11 +10,12 @@ const nav = [
   { to: "/panel/a-pedido", label: "A pedido", icon: Sparkles },
 ];
 
-export function VipShell({ children, searchValue = "", onSearchChange, searchPlaceholder = "Buscar karaokes..." }: {
+export function VipShell({ children, searchValue = "", onSearchChange, searchPlaceholder = "Buscar karaokes...", hideSearch = false }: {
   children: ReactNode;
   searchValue?: string;
   onSearchChange?: (value: string) => void;
   searchPlaceholder?: string;
+  hideSearch?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [localSearch, setLocalSearch] = useState("");
@@ -103,10 +104,10 @@ export function VipShell({ children, searchValue = "", onSearchChange, searchPla
       <div className="md:pl-[255px]">
         <header className="sticky top-0 z-20 flex h-16 items-center gap-4 border-b border-white/[0.06] bg-background/85 px-4 backdrop-blur-xl md:px-8">
           <button onClick={() => setOpen(true)} className="text-muted-foreground md:hidden"><Menu className="h-5 w-5" /></button>
-          <form onSubmit={submitSearch} className="relative max-w-[480px] flex-1">
+          {!hideSearch && <form onSubmit={submitSearch} className="relative max-w-[480px] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input value={displayedSearch} onChange={(e) => onSearchChange ? onSearchChange(e.target.value) : setLocalSearch(e.target.value)} placeholder={searchPlaceholder} className="h-[38px] w-full rounded-full border border-white/[0.06] bg-secondary pl-10 pr-4 text-[13px] placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none" />
-          </form>
+          </form>}
 
           <button onClick={() => navigate("/planes")} className="ml-auto hidden items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-black hover:brightness-95 sm:inline-flex"><Crown className="h-4 w-4" /> Planes y Precios</button>
 
