@@ -10,12 +10,13 @@ const nav = [
   { to: "/panel/a-pedido", label: "A pedido", icon: Sparkles },
 ];
 
-export function VipShell({ children, searchValue = "", onSearchChange, searchPlaceholder = "Buscar karaokes...", hideSearch = false }: {
+export function VipShell({ children, searchValue = "", onSearchChange, searchPlaceholder = "Buscar karaokes...", hideSearch = false, catalogHeader }: {
   children: ReactNode;
   searchValue?: string;
   onSearchChange?: (value: string) => void;
   searchPlaceholder?: string;
   hideSearch?: boolean;
+  catalogHeader?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [localSearch, setLocalSearch] = useState("");
@@ -102,8 +103,9 @@ export function VipShell({ children, searchValue = "", onSearchChange, searchPla
       </aside>
 
       <div className="md:pl-[255px]">
-        <header className="sticky top-0 z-20 flex h-16 items-center gap-4 border-b border-white/[0.06] bg-background/85 px-4 backdrop-blur-xl md:px-8">
+        <header className={`sticky top-0 z-20 flex items-center border-b border-white/[0.06] bg-background/95 backdrop-blur-xl ${catalogHeader ? "h-14 gap-2 px-3 md:h-16 md:px-8" : "h-16 gap-4 px-4 md:px-8"}`}>
           <button onClick={() => setOpen(true)} className="text-muted-foreground md:hidden"><Menu className="h-5 w-5" /></button>
+          {catalogHeader ? <div className="flex min-w-0 flex-1 items-center">{catalogHeader}</div> : <>
           {!hideSearch && <form onSubmit={submitSearch} className="relative max-w-[480px] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input value={displayedSearch} onChange={(e) => onSearchChange ? onSearchChange(e.target.value) : setLocalSearch(e.target.value)} placeholder={searchPlaceholder} className="h-[38px] w-full rounded-full border border-white/[0.06] bg-secondary pl-10 pr-4 text-[13px] placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none" />
@@ -117,8 +119,9 @@ export function VipShell({ children, searchValue = "", onSearchChange, searchPla
               <button onClick={() => logout()} className="text-[13px] text-muted-foreground hover:text-foreground">Salir</button>
             </>
           ) : null}
+          </>}
         </header>
-        <main className="mx-auto max-w-[1600px] px-4 py-5 md:px-6">{children}</main>
+        <main className={`mx-auto max-w-[1600px] ${catalogHeader ? "px-2 py-0 md:px-6 md:py-2" : "px-4 py-5 md:px-6"}`}>{children}</main>
       </div>
     </div>
   );

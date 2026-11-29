@@ -22,7 +22,7 @@ function Catalog({pack}: {pack:Pack}) {
   const info=packs[pack];
   const {data:demoSettings}=useQuery({queryKey:["demo-player-settings"],queryFn:()=>api.get<{enabled:boolean}>("/demo-player/settings"),enabled:pack!=="basic"});
   const demoAllowed=pack!=="basic"&&demoSettings?.enabled===true;
-  const columns=pack==="basic"?"grid-cols-[minmax(0,1fr)_70px] sm:grid-cols-[minmax(0,1fr)_100px]":"grid-cols-[minmax(0,1fr)_70px_48px] sm:grid-cols-[minmax(0,1fr)_100px_56px]";
+  const columns=pack==="basic"?"grid-cols-[minmax(0,1fr)] sm:grid-cols-[minmax(0,1fr)_100px]":"grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_100px_56px]";
   const [query,setQuery]=useState("");
   const [tab,setTab]=useState("all");
   const [demos,setDemos]=useState(false);
@@ -41,6 +41,7 @@ function Catalog({pack}: {pack:Pack}) {
     const timer=window.setTimeout(async()=>{
       try{
         const p=new URLSearchParams({pack,tab,q:query.trim(),demos:demos&&pack!=="basic"?"1":"0",offset:String(offset)});
+        if(demos&&pack!=="basic")p.set("year","2026");
         const r=await fetch(CATALOG_API+"?"+p,{signal:controller.signal});
         if(!r.ok)throw Error("catalog");
         const data=await r.json() as Page;
@@ -58,37 +59,39 @@ function Catalog({pack}: {pack:Pack}) {
   function toggleDemos(){setOffset(0);setTab("all");setDemos(v=>!v);}
   const whatsapp="https://wa.me/51921675846?text="+encodeURIComponent("Hola DJGABO, quiero adquirir el PACK "+info.name+" de GABOKARAOKE.COM. ¿Podemos coordinar la compra e instalación?");
   const count=new Intl.NumberFormat("es-PE").format(total);
-  return <VipShell hideSearch>
+  return <VipShell hideSearch catalogHeader={
+    <div className="mx-auto flex w-full max-w-[1120px] min-w-0 items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <Link to="/panel/paquetes" aria-label="Volver a paquetes" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-white/[0.08] text-muted-foreground hover:text-primary"><ArrowLeft className="h-4 w-4"/></Link>
+        <div className="min-w-0">
+          <p className="hidden font-mono text-[9px] font-bold tracking-widest text-primary md:block">CATÁLOGO</p>
+          <h1 className="truncate text-base font-black sm:text-xl">PACK {info.name}</h1>
+        </div>
+      </div>
+      <a href={whatsapp} target="_blank" rel="noreferrer" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-extrabold text-black hover:brightness-95 md:h-10 md:px-5 md:text-sm"><ShoppingBag className="h-3.5 w-3.5"/> LO QUIERO</a>
+    </div>
+  }>
     <div className="mx-auto max-w-[1120px]">
-      <Link to="/panel/paquetes" className="mb-5 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"><ArrowLeft className="h-4 w-4"/> Volver a paquetes</Link>
-      <section className="sticky top-16 z-10 rounded-xl border border-white/[0.08] bg-background/95 p-4 backdrop-blur md:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="mb-1 font-mono text-[10px] font-bold tracking-widest text-primary">EXPLORAR CATÁLOGO</p>
-            <h1 className="text-2xl font-black md:text-3xl">PACK {info.name}</h1>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{info.description}</p>
-          </div>
-          <a href={whatsapp} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary px-5 py-3 text-sm font-extrabold text-black hover:brightness-95"><ShoppingBag className="h-4 w-4"/> LO QUIERO</a>
-        </div>
-        <div className="relative mt-5">
+      <section className="sticky top-14 z-10 border-b border-white/[0.08] bg-background/95 px-1 pb-2 pt-2 backdrop-blur md:top-16 md:px-0 md:pb-3">
+        <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"/>
-          <input aria-label="Buscar en este catálogo" placeholder="Buscar por artista o canción..." maxLength={100} value={query} onChange={e=>{setOffset(0);setQuery(e.target.value);}} className="h-11 w-full rounded-lg border border-white/[0.09] bg-secondary pl-10 pr-4 text-sm outline-none focus:border-primary/50"/>
+          <input aria-label="Buscar en este catálogo" placeholder="Buscar por artista o canción..." maxLength={100} value={query} onChange={e=>{setOffset(0);setQuery(e.target.value);}} className="h-10 w-full rounded-lg border border-white/[0.09] bg-secondary pl-10 pr-4 text-base outline-none focus:border-primary/50 md:text-sm"/>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {info.tabs.map(([value,label])=><button key={value} type="button" aria-pressed={!demos&&tab===value} onClick={()=>selectTab(value)} className={`rounded-md px-3 py-2 text-xs font-semibold ${!demos&&tab===value?"bg-primary text-black":"border border-white/[0.08] bg-secondary text-muted-foreground hover:text-foreground"}`}>{label}</button>)}
-          {demoAllowed&&<button type="button" aria-pressed={demos} onClick={toggleDemos} className={`inline-flex items-center gap-1.5 rounded-full border border-primary px-3 py-2 text-xs font-bold ${demos?"bg-primary text-black":"text-primary hover:bg-primary/10"}`}><Headphones className="h-4 w-4"/> Escuchar demos</button>}
+        <div className="mt-2 flex items-center gap-1.5 overflow-x-auto pb-1 md:flex-wrap" aria-label="Filtrar catálogo">
+          {info.tabs.slice(0,1).map(([value,label])=><button key={value} type="button" aria-pressed={!demos&&tab===value} onClick={()=>selectTab(value)} className={`h-8 shrink-0 whitespace-nowrap rounded-md px-3 text-xs font-semibold ${!demos&&tab===value?"bg-primary text-black":"border border-white/[0.09] bg-secondary text-muted-foreground hover:text-foreground"}`}>{label}</button>)}
+          {demoAllowed&&<button type="button" aria-pressed={demos} onClick={toggleDemos} className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary px-3 text-xs font-bold ${demos?"bg-primary text-black":"text-primary hover:bg-primary/10"}`}><Headphones className="h-3.5 w-3.5"/> Recién agregados 2026</button>}
+          {info.tabs.slice(1).map(([value,label])=><button key={value} type="button" aria-pressed={!demos&&tab===value} onClick={()=>selectTab(value)} className={`h-8 shrink-0 whitespace-nowrap rounded-md px-3 text-xs font-semibold ${!demos&&tab===value?"bg-primary text-black":"border border-white/[0.09] bg-secondary text-muted-foreground hover:text-foreground"}`}>{label}</button>)}
         </div>
-        {demoAllowed&&demos&&<p className="mt-3 text-xs text-muted-foreground">Demos disponibles de Top Hits Mundiales.</p>}
       </section>
-      <div className="mt-5 flex items-center justify-between gap-2 px-1 text-xs text-muted-foreground"><span aria-live="polite">{busy&&rows.length===0?"Cargando catálogo…":error?"No se pudo cargar el catálogo":count+" karaokes encontrados"}</span><span>{demos?"SOLO DEMOS":"CATÁLOGO"}</span></div>
-      <section aria-label="Resultados del catálogo" className="mt-3 overflow-hidden rounded-lg border border-white/[0.07] bg-card">
-        <div className={`grid ${columns} gap-2 border-b border-white/[0.06] px-3 py-3 font-mono text-[10px] font-bold tracking-wide text-muted-foreground`}><span>CANCIÓN / ARTISTA</span><span>FORMATO</span>{pack!=="basic"&&<span className="text-center">DEMO</span>}</div>
+      <div className="mt-2 flex items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground"><span aria-live="polite">{busy&&rows.length===0?"Cargando catálogo…":error?"No se pudo cargar el catálogo":count+" karaokes encontrados"}</span><span>{demos?"DEMOS 2026":"CATÁLOGO"}</span></div>
+      <section aria-label="Resultados del catálogo" className="mt-2 overflow-hidden rounded-lg border border-white/[0.07] bg-card">
+        <div className={`hidden sm:grid ${columns} gap-2 border-b border-white/[0.06] px-3 py-3 font-mono text-[10px] font-bold tracking-wide text-muted-foreground`}><span>CANCIÓN / ARTISTA</span><span>FORMATO</span>{pack!=="basic"&&<span className="text-center">DEMO</span>}</div>
         {rows.map(track=>{
           const display=publicKaraokeDisplay(track);
-          return <div key={track.id} className={`grid ${columns} min-h-[65px] items-center gap-2 border-b border-white/[0.05] px-3 py-2 last:border-b-0 hover:bg-white/[0.025]`}>
-            <div className="flex min-w-0 items-center gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-secondary text-primary/80"><Music2 className="h-4 w-4"/></span><div className="min-w-0"><p className="break-words text-[13px] font-semibold">{display.title}</p><p className="break-words text-[11px] text-muted-foreground">{display.artist}</p><div className="mt-1"><KaraokeTypeBadges karaoke={track}/></div></div></div>
-            <span className="text-[10px] text-muted-foreground">{track.format}</span>
-            {pack!=="basic"&&<div className="flex justify-center">{demoAllowed&&track.demoId?<button type="button" aria-label={"Escuchar demo de "+display.label} onClick={()=>setDemo(track)} className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-black hover:brightness-95"><Play className="h-3.5 w-3.5 fill-current"/></button>:<span className="text-muted-foreground/40">—</span>}</div>}
+          return <div key={track.id} className={`grid ${columns} min-h-[56px] items-center gap-2 border-b border-white/[0.05] px-2.5 py-2 sm:min-h-[65px] sm:px-3 last:border-b-0 hover:bg-white/[0.025]`}>
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3"><span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-md bg-secondary text-primary/80 sm:flex"><Music2 className="h-4 w-4"/></span><div className="min-w-0"><p className="break-words text-[13px] font-semibold">{display.title}</p><p className="break-words text-[11px] text-muted-foreground">{display.artist}</p><div className="mt-1 flex flex-wrap items-center gap-1.5"><KaraokeTypeBadges karaoke={track}/><span className="text-[10px] text-muted-foreground sm:hidden">{track.format}</span></div></div></div>
+            <span className="hidden text-[10px] text-muted-foreground sm:block">{track.format}</span>
+            {pack!=="basic"&&<div className="flex justify-center">{demoAllowed&&track.demoId?<button type="button" aria-label={"Escuchar demo de "+display.label} onClick={()=>setDemo(track)} className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-black hover:brightness-95"><Play className="h-3.5 w-3.5 fill-current"/></button>:<span className="hidden text-muted-foreground/40 sm:inline">—</span>}</div>}
           </div>;
         })}
         {rows.length===0&&!busy&&!error&&<p className="p-10 text-center text-sm text-muted-foreground">No se encontraron karaokes.</p>}
